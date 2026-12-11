@@ -15,20 +15,26 @@
       </div>
     </header>
 
-    <div class="stat-row">
+    <HandoverRecoveryPanel
+      v-if="isHandover"
+      v-model:selected-id="focusId"
+      @changed="reload"
+    />
+
+    <div v-if="focusId === null" class="stat-row">
       <article v-for="item in stats" :key="item.label" class="stat-card">
         <span class="stat-label">{{ item.label }}</span>
         <strong class="stat-value">{{ item.value }}</strong>
       </article>
     </div>
 
-    <p class="status-legend">
+    <p v-if="focusId === null" class="status-legend">
       <span v-for="item in statusSummary" :key="item.status" class="legend-item">
         {{ item.status }}：{{ item.count }}
       </span>
     </p>
 
-    <form class="filter-bar" @submit.prevent="reload">
+    <form v-if="focusId === null" class="filter-bar" @submit.prevent="reload">
       <label v-for="field in filterFields" :key="field" class="filter-item">
         <span>{{ field }}</span>
         <input v-model="filters[field]" :data-testid="`filter-${field}`" :placeholder="`按${field}检索`" />
@@ -46,7 +52,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
+        <tr v-for="row in displayRows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
@@ -62,9 +68,9 @@
             </button>
           </td>
         </tr>
-        <tr v-if="!rows.length">
+        <tr v-if="!displayRows.length">
           <td :colspan="meta.fields.length + 2" class="empty-state">
-            暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
+            {{ focusId === null ? `暂无${meta.name}数据，可先登记${meta.entity}` : '选中的旧待办已不在当前列表' }}
           </td>
         </tr>
       </tbody>
@@ -94,7 +100,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import {
   createEntry,
@@ -103,10 +110,20 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import HandoverRecoveryPanel from '@/components/HandoverRecoveryPanel.vue'
 import type { EntryRow } from '@/data/types'
 
-const props = defineProps<{ moduleKey: string }>()
+const props = defineProps<{ moduleKey: string; initialFocusId?: number }>()
+const route = useRoute()
 const meta = moduleMeta(props.moduleKey)
+const isHandover = props.moduleKey === 'handover'
+const queryFocus = Number(route.query.recover)
+const initialFocus =
+  typeof props.initialFocusId === 'number' && props.initialFocusId > 0
+    ? props.initialFocusId
+    : Number.isFinite(queryFocus) && queryFocus > 0
+      ? queryFocus
+      : null
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
@@ -115,6 +132,11 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+/** 从「旧台账待办恢复」选中的登记 id：表格只保留该笔，保证确认动作位于首屏上部。 */
+const focusId = ref<number | null>(initialFocus)
+const displayRows = computed(() =>
+  focusId.value === null ? rows.value : rows.value.filter((row) => Number(row.id) === focusId.value),
+)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -190,5 +212,24 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+// 选中旧待办恢复时清空检索条件并重新加载，确保目标行一定在列表中且只展示它。
+watch(focusId, (id) => {
+  if (id !== null) {
+    filters.value = {}
+  }
+  void reload()
+})
+
+function onLedgerChanged() {
+  void reload()
+}
+
+onMounted(() => {
+  void reload()
+  window.addEventListener('fiber-ledger-changed', onLedgerChanged)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('fiber-ledger-changed', onLedgerChanged)
+})
 </script>

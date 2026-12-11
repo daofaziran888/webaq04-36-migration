@@ -9,6 +9,12 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'overview', component: Overview },
     { path: '/cross-module', name: 'cross-module', component: CrossModulePanel },
+    {
+      path: '/handover/recover/:id',
+      name: 'handover-recover',
+      component: WorkbenchView,
+      props: (route) => ({ moduleKey: 'handover', initialFocusId: Number(route.params.id) }),
+    },
     { path: '/:moduleKey', name: 'module', component: WorkbenchView, props: true },
   ],
 })

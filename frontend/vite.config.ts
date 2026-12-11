@@ -17,7 +17,7 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    rollupOptions: { input: { app: 'index.html', desk: 'desk.html' } },
+    rollupOptions: { input: { app: 'index.html', desk: 'desk.html', legacy: 'legacy.html' } },
     sourcemap: false,
   },
 })
